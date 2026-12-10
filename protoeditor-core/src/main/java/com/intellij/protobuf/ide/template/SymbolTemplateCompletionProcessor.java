@@ -28,11 +28,9 @@ import consulo.language.editor.template.TemplateCompletionProcessor;
  */
 @ExtensionImpl
 public class SymbolTemplateCompletionProcessor implements TemplateCompletionProcessor {
-  @Override
-  public boolean nextTabOnItemSelected(ExpressionContext context, LookupElement item) {
-    Object object = item.getObject();
-    return !(object instanceof PbSymbolOwner
-      && ((PbSymbolOwner)object)
-      .getSymbols().stream().anyMatch(ResolveFilters.packageOrMessage()::value));
-  }
+    @Override
+    public boolean nextTabOnItemSelected(ExpressionContext context, LookupElement item) {
+        return !(item.getObject() instanceof PbSymbolOwner symbolOwner
+            && symbolOwner.getSymbols().stream().anyMatch(ResolveFilters.packageOrMessage()));
+    }
 }

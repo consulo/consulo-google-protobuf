@@ -15,10 +15,6 @@
  */
 package com.intellij.protobuf.lang.psi.impl;
 
-import consulo.language.psi.util.QualifiedName;
-import consulo.util.lang.function.Condition;
-import consulo.language.psi.PsiReference;
-import consulo.language.psi.util.PsiTreeUtil;
 import com.intellij.protobuf.lang.annotation.OptionOccurrenceTracker;
 import com.intellij.protobuf.lang.psi.*;
 import com.intellij.protobuf.lang.psi.util.PbPsiImplUtil;
@@ -27,9 +23,13 @@ import com.intellij.protobuf.lang.resolve.PbSymbolResolver;
 import com.intellij.protobuf.lang.resolve.ProtoSymbolPathReference;
 import com.intellij.protobuf.lang.resolve.ResolveFilters;
 import consulo.language.ast.ASTNode;
-import consulo.util.lang.function.Conditions;
+import consulo.language.psi.PsiReference;
+import consulo.language.psi.util.PsiTreeUtil;
+import consulo.language.psi.util.QualifiedName;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.function.Predicate;
 
 abstract class PbExtensionNameMixin extends PbQualifiedReferenceBase implements PbExtensionName {
 
@@ -51,13 +51,13 @@ abstract class PbExtensionNameMixin extends PbQualifiedReferenceBase implements 
           scope = null;
         }
         return new ProtoSymbolPathReference(
-            path,
-            PbSymbolResolver.forFile(getPbFile()),
-            scope,
-            ResolveFilters.anySymbol(),
-            ResolveFilters.withUnsuggestableFilter(getExtensionFilter()),
-            (symbol) ->
-                PbSymbolLookupElement.withUnmergeableFieldHighlight(symbol, getOccurrence()));
+          path,
+          PbSymbolResolver.forFile(getPbFile()),
+          scope,
+          ResolveFilters.anySymbol(),
+          ResolveFilters.withUnsuggestableFilter(getExtensionFilter()),
+          symbol -> PbSymbolLookupElement.withUnmergeableFieldHighlight(symbol, getOccurrence())
+        );
       }
     };
   }
@@ -69,7 +69,7 @@ abstract class PbExtensionNameMixin extends PbQualifiedReferenceBase implements 
   }
 
   @Nullable
-  private Condition<PbSymbol> getExtensionFilter() {
+  private Predicate<PbSymbol> getExtensionFilter() {
     PbOptionName optionName = PsiTreeUtil.getParentOfType(this, PbOptionName.class);
     if (optionName == null) {
       return null;
@@ -87,14 +87,9 @@ abstract class PbExtensionNameMixin extends PbQualifiedReferenceBase implements 
     // - or, a field that is an extension of qualifierType.
     // - or, a member of qualifierType.
     // - or, qualifierType itself.
-    consulo.util.lang.function.Condition<PbSymbol> condition =
-        consulo.util.lang.function.Conditions.or(
-            ResolveFilters.packageOrMessageWithExtension(),
-            ResolveFilters.extendedFromTypeOrMember(qualifierType));
-    condition =
-        Conditions.or(condition, symbol -> qualifierTypeName.equals(symbol.getQualifiedName()));
-
-    return condition;
+    return ResolveFilters.packageOrMessageWithExtension()
+        .or(ResolveFilters.extendedFromTypeOrMember(qualifierType))
+        .or(symbol -> qualifierTypeName.equals(symbol.getQualifiedName()));
   }
 
   private OptionOccurrenceTracker.Occurrence getOccurrence() {

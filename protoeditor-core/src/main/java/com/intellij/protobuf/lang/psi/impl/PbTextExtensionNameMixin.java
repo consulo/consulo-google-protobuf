@@ -15,20 +15,20 @@
  */
 package com.intellij.protobuf.lang.psi.impl;
 
-import consulo.language.ast.ASTNode;
-import consulo.util.lang.function.Condition;
-import consulo.language.psi.PsiReference;
-import consulo.language.psi.util.PsiTreeUtil;
-import consulo.language.psi.util.QualifiedName;
 import com.intellij.protobuf.lang.annotation.OptionOccurrenceTracker;
 import com.intellij.protobuf.lang.psi.*;
 import com.intellij.protobuf.lang.resolve.*;
-import consulo.util.lang.function.Conditions;
+import consulo.annotation.access.RequiredReadAction;
+import consulo.language.ast.ASTNode;
+import consulo.language.psi.PsiReference;
+import consulo.language.psi.util.PsiTreeUtil;
+import consulo.language.psi.util.QualifiedName;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-abstract class PbTextExtensionNameMixin extends PbTextElementBase implements PbTextExtensionName {
+import java.util.function.Predicate;
 
+abstract class PbTextExtensionNameMixin extends PbTextElementBase implements PbTextExtensionName {
   PbTextExtensionNameMixin(ASTNode node) {
     super(node);
   }
@@ -62,6 +62,7 @@ abstract class PbTextExtensionNameMixin extends PbTextElementBase implements PbT
     return new ProtoSymbolPathDelegate() {
       @Nullable
       @Override
+      @RequiredReadAction
       public PsiReference getReference(ProtoSymbolPath path) {
         QualifiedName scope = getRelativeScope(path);
         PbTextRootMessage rootMessage = getRootMessage();
@@ -84,7 +85,7 @@ abstract class PbTextExtensionNameMixin extends PbTextElementBase implements PbT
           return null;
         }
 
-        final Condition<PbSymbol> filter;
+        final Predicate<PbSymbol> filter;
         if (getDomain() == null) {
           // Extension name - the name should be a field.
           filter = getExtensionFilter(declaredMessage);
@@ -104,12 +105,12 @@ abstract class PbTextExtensionNameMixin extends PbTextElementBase implements PbT
     };
   }
 
-  private static consulo.util.lang.function.Condition<PbSymbol> getExtensionFilter(PbMessageType declaredMessage) {
+  private static Predicate<PbSymbol> getExtensionFilter(PbMessageType declaredMessage) {
     // The symbol path of a PbTextExtensionName can refer to:
     // - a package or message that contains an extend definition (serves as a scope).
     // - or, a field that is part of an extend definition.
-    consulo.util.lang.function.Condition<PbSymbol> base = ResolveFilters.packageOrMessageWithExtension();
-    return Conditions.or(base, ResolveFilters.extendedFromType(declaredMessage));
+    return ResolveFilters.packageOrMessageWithExtension()
+      .or(ResolveFilters.extendedFromType(declaredMessage));
   }
 
   @Nullable

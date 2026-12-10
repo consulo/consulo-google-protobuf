@@ -17,18 +17,19 @@ package com.intellij.protobuf.lang.resolve;
 
 import com.google.common.collect.LinkedListMultimap;
 import com.google.common.collect.Multimap;
-import consulo.language.editor.completion.lookup.LookupElement;
-import consulo.language.ast.ASTNode;
-import consulo.language.impl.ast.LeafElement;
-import consulo.language.psi.PsiReference;
-import consulo.language.psi.resolve.ResolveCache;
-import consulo.util.lang.function.Condition;
-import consulo.document.util.TextRange;
 import com.intellij.protobuf.lang.psi.*;
 import com.intellij.protobuf.lang.psi.util.PbPsiUtil;
+import consulo.annotation.access.RequiredReadAction;
+import consulo.annotation.access.RequiredWriteAction;
+import consulo.document.util.TextRange;
+import consulo.language.ast.ASTNode;
+import consulo.language.editor.completion.lookup.LookupElement;
+import consulo.language.impl.ast.LeafElement;
 import consulo.language.psi.PsiElement;
 import consulo.language.psi.PsiPolyVariantReferenceBase;
+import consulo.language.psi.PsiReference;
 import consulo.language.psi.ResolveResult;
+import consulo.language.psi.resolve.ResolveCache;
 import consulo.language.psi.util.QualifiedName;
 import consulo.language.util.IncorrectOperationException;
 import org.jetbrains.annotations.NotNull;
@@ -39,6 +40,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * A reference to a type or symbol elsewhere in the file or in another imported file.
@@ -96,29 +98,30 @@ import java.util.function.Function;
  * in the TypeName ".com.foo.MyType" resolves to only the file containing MyType.
  */
 public class ProtoSymbolPathReference extends PsiPolyVariantReferenceBase<PsiElement> {
-
   @NotNull private final ProtoSymbolPath symbolPath;
   @NotNull private final PbSymbolResolver resolver;
   @Nullable private final QualifiedName scope;
-  @NotNull private final consulo.util.lang.function.Condition<PbSymbol> resolveFilter;
-  @Nullable private final consulo.util.lang.function.Condition<PbSymbol> completionFilter;
+  @NotNull private final Predicate<PbSymbol> resolveFilter;
+  @Nullable private final Predicate<PbSymbol> completionFilter;
   @NotNull private final Function<PbSymbol, LookupElement> lookupElementFactory;
 
+  @RequiredReadAction
   public ProtoSymbolPathReference(
       @NotNull ProtoSymbolPath element,
       @NotNull PbSymbolResolver resolver,
       @Nullable QualifiedName scope,
-      @NotNull Condition<PbSymbol> resolveFilter,
-      @Nullable consulo.util.lang.function.Condition<PbSymbol> completionFilter) {
+      @NotNull Predicate<PbSymbol> resolveFilter,
+      @Nullable Predicate<PbSymbol> completionFilter) {
     this(element, resolver, scope, resolveFilter, completionFilter, PbSymbolLookupElement::new);
   }
 
+  @RequiredReadAction
   public ProtoSymbolPathReference(
       @NotNull ProtoSymbolPath element,
       @NotNull PbSymbolResolver resolver,
       @Nullable QualifiedName scope,
-      @NotNull consulo.util.lang.function.Condition<PbSymbol> resolveFilter,
-      @Nullable Condition<PbSymbol> completionFilter,
+      @NotNull Predicate<PbSymbol> resolveFilter,
+      @Nullable Predicate<PbSymbol> completionFilter,
       @NotNull Function<PbSymbol, LookupElement> lookupElementFactory) {
     this(
         element,
@@ -128,7 +131,8 @@ public class ProtoSymbolPathReference extends PsiPolyVariantReferenceBase<PsiEle
         scope,
         resolveFilter,
         completionFilter,
-        lookupElementFactory);
+        lookupElementFactory
+    );
   }
 
   public ProtoSymbolPathReference(
@@ -137,8 +141,8 @@ public class ProtoSymbolPathReference extends PsiPolyVariantReferenceBase<PsiEle
       @NotNull ProtoSymbolPath symbolPath,
       @NotNull PbSymbolResolver resolver,
       @Nullable QualifiedName scope,
-      @NotNull Condition<PbSymbol> resolveFilter,
-      @Nullable consulo.util.lang.function.Condition<PbSymbol> completionFilter,
+      @NotNull Predicate<PbSymbol> resolveFilter,
+      @Nullable Predicate<PbSymbol> completionFilter,
       @NotNull Function<PbSymbol, LookupElement> lookupElementFactory) {
     super(element);
     this.symbolPath = symbolPath;
@@ -150,12 +154,14 @@ public class ProtoSymbolPathReference extends PsiPolyVariantReferenceBase<PsiEle
     setRangeInElement(rangeInElement);
   }
 
+  @RequiredReadAction
   private static TextRange calculateRangeInPath(ProtoSymbolPath path) {
     TextRange outerRange = path.getTextRange();
     TextRange identifierRange = path.getSymbol().getTextRange();
     return TextRange.from(
         identifierRange.getStartOffset() - outerRange.getStartOffset(),
-        identifierRange.getLength());
+        identifierRange.getLength()
+    );
   }
 
   @Override
@@ -270,7 +276,7 @@ public class ProtoSymbolPathReference extends PsiPolyVariantReferenceBase<PsiEle
           .stream()
           .map(PbSymbolOwner::getSymbols)
           .flatMap(Collection::stream)
-          .filter(completionFilter::value)
+          .filter(completionFilter)
           .map(lookupElementFactory)
           .distinct()
           .toArray();
@@ -302,10 +308,11 @@ public class ProtoSymbolPathReference extends PsiPolyVariantReferenceBase<PsiEle
   }
 
   @Override
+  @RequiredWriteAction
   public PsiElement handleElementRename(@NotNull String newElementName) throws IncorrectOperationException {
     ASTNode node = symbolPath.getNode().findChildByType(ProtoTokenTypes.IDENTIFIER_LITERAL);
-    if (node instanceof LeafElement) {
-      ((LeafElement) node).replaceWithText(newElementName);
+    if (node instanceof LeafElement leafElem) {
+      leafElem.replaceWithText(newElementName);
       return symbolPath;
     }
     return super.handleElementRename(newElementName);

@@ -15,27 +15,29 @@
  */
 package com.intellij.protobuf.lang.psi.impl;
 
-import consulo.language.ast.ASTNode;
-import consulo.language.psi.PsiReference;
-import consulo.language.psi.util.PsiTreeUtil;
-import consulo.language.psi.util.QualifiedName;
 import com.intellij.protobuf.lang.psi.*;
 import com.intellij.protobuf.lang.psi.util.PbPsiUtil;
 import com.intellij.protobuf.lang.resolve.PbSymbolResolver;
 import com.intellij.protobuf.lang.resolve.ProtoSymbolPathReference;
 import com.intellij.protobuf.lang.resolve.ResolveFilters;
 import com.intellij.protobuf.lang.util.BuiltInType;
-import consulo.util.lang.function.Condition;
+import consulo.annotation.access.RequiredReadAction;
+import consulo.language.ast.ASTNode;
+import consulo.language.psi.PsiReference;
+import consulo.language.psi.util.PsiTreeUtil;
+import consulo.language.psi.util.QualifiedName;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-abstract class PbTypeNameMixin extends PbQualifiedReferenceBase implements PbTypeName {
+import java.util.function.Predicate;
 
+abstract class PbTypeNameMixin extends PbQualifiedReferenceBase implements PbTypeName {
   PbTypeNameMixin(ASTNode node) {
     super(node);
   }
 
   @Override
+  @RequiredReadAction
   public BuiltInType getBuiltInType() {
     ProtoSymbolPath path = getSymbolPath();
     if (isFullyQualified() || path.getQualifier() != null) {
@@ -50,6 +52,7 @@ abstract class PbTypeNameMixin extends PbQualifiedReferenceBase implements PbTyp
   public ProtoSymbolPathDelegate getDefaultPathDelegate() {
     return new ProtoSymbolPathDelegate() {
       @Override
+      @RequiredReadAction
       public PsiReference getReference(ProtoSymbolPath path) {
         if (getBuiltInType() != null) {
           // Built-in types shouldn't generate references.
@@ -75,6 +78,7 @@ abstract class PbTypeNameMixin extends PbQualifiedReferenceBase implements PbTyp
 
   @NotNull
   @Override
+  @RequiredReadAction
   public String getShortName() {
     return getSymbolPath().getSymbol().getText();
   }
@@ -86,7 +90,7 @@ abstract class PbTypeNameMixin extends PbQualifiedReferenceBase implements PbTyp
   }
 
   @Nullable
-  private Condition<PbSymbol> getPackageOrTypeFilter() {
+  private Predicate<PbSymbol> getPackageOrTypeFilter() {
     // Types for Fields can have Messages or Enums.
     // For MapFields, keys can only be builtin types. The value type can be message or enum.
     // Types for "extend T" can only be MessageTypes
