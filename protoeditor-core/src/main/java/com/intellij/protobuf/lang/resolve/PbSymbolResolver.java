@@ -19,17 +19,16 @@ import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.ImmutableSetMultimap;
 import com.google.common.collect.Multimap;
 import com.google.common.collect.Multimaps;
-import consulo.util.lang.function.Condition;
-import consulo.language.psi.util.QualifiedName;
 import com.intellij.protobuf.lang.psi.PbFile;
 import com.intellij.protobuf.lang.psi.PbSymbol;
 import com.intellij.protobuf.lang.psi.PbSymbolOwner;
+import consulo.language.psi.util.QualifiedName;
 
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.function.Predicate;
 
 /** Utilities for finding PbSymbol elements using protobuf's scoping and resolution rules. */
 public class PbSymbolResolver {
@@ -64,9 +63,7 @@ public class PbSymbolResolver {
     return new PbSymbolResolver(ImmutableMultimap.of());
   }
 
-  public List<PbResolveResult> resolveRelativeName(
-		  QualifiedName name, QualifiedName scope, Condition<PbSymbol> condition) {
-
+  public List<PbResolveResult> resolveRelativeName(QualifiedName name, QualifiedName scope, Predicate<PbSymbol> condition) {
     if (name.getComponentCount() == 0) {
       // Empty name given. No results.
       return Collections.emptyList();
@@ -114,17 +111,17 @@ public class PbSymbolResolver {
     return resolveName(name, condition);
   }
 
-  public List<PbResolveResult> resolveName(QualifiedName name, consulo.util.lang.function.Condition<PbSymbol> condition) {
+  public List<PbResolveResult> resolveName(QualifiedName name, Predicate<PbSymbol> condition) {
     return symbols
         .get(name)
         .stream()
-        .filter(condition::value)
+        .filter(condition)
         .map(PbResolveResult::create)
-        .collect(Collectors.toList());
+        .toList();
   }
 
   public ImmutableMultimap<String, PbSymbol> findChildren(
-      QualifiedName parentName, consulo.util.lang.function.Condition<PbSymbol> condition) {
+      QualifiedName parentName, Predicate<PbSymbol> condition) {
     if (parentName.getComponentCount() == 0) {
       // Special case - return all top-level symbols.
       return findTopLevelSymbols(condition);
@@ -137,24 +134,23 @@ public class PbSymbolResolver {
         .filter(element -> element instanceof PbSymbolOwner)
         .map(element -> ((PbSymbolOwner) element).getSymbols())
         .flatMap(Collection::stream)
-        .filter(condition::value)
-        .forEach(
-            symbol -> {
-              String name = symbol.getName();
-              if (name != null) {
-                builder.put(name, symbol);
-              }
-            });
+        .filter(condition)
+        .forEach(symbol -> {
+          String name = symbol.getName();
+          if (name != null) {
+            builder.put(name, symbol);
+          }
+        });
     return builder.build();
   }
 
-  private ImmutableMultimap<String, PbSymbol> findTopLevelSymbols(Condition<PbSymbol> condition) {
+  private ImmutableMultimap<String, PbSymbol> findTopLevelSymbols(Predicate<PbSymbol> condition) {
     // First, filter the symbols map to the collection of top-level symbols matching the given
     // predicate.
     Multimap<QualifiedName, PbSymbol> filtered =
         Multimaps.filterEntries(
             symbols,
-            e -> e != null && e.getKey().getComponentCount() == 1 && condition.value(e.getValue()));
+            e -> e != null && e.getKey().getComponentCount() == 1 && condition.test(e.getValue()));
 
     // Next, convert the map into a Multimap<String, PbSymbol>
     ImmutableMultimap.Builder<String, PbSymbol> builder = ImmutableMultimap.builder();

@@ -15,106 +15,121 @@
  */
 package com.intellij.protobuf.lang.resolve;
 
-import consulo.util.lang.function.Condition;
-import consulo.util.lang.function.Conditions;
 import com.intellij.protobuf.lang.psi.*;
 import com.intellij.protobuf.lang.psi.util.PbPsiUtil;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.function.Predicate;
+
 import static com.intellij.protobuf.lang.psi.util.PbPsiUtil.*;
 
-/** Conditions to restrict resolve results. */
+/**
+ * Predicates to restrict resolve results.
+ */
 public class ResolveFilters {
+    // Static instances for filters that require no parametrization.
 
-  // Static instances for filters that require no parameterization.
+    private static final Predicate<PbSymbol> anySymbol = (element) -> true;
 
-  private static final Condition<PbSymbol> anySymbol = (element) -> true;
+    private static final Predicate<PbSymbol> packageOrMessage =
+        (element) -> isPackageElement(element) || isMessageElement(element);
 
-  private static final consulo.util.lang.function.Condition<PbSymbol> packageOrMessage =
-      (element) -> isPackageElement(element) || isMessageElement(element);
+    private static final Predicate<PbSymbol> packageOrMessageWithExtension =
+        (element) -> isPackageElement(element)
+            || isMessageElement(element) && messageHasExtension((PbMessageType) element);
 
-  private static final consulo.util.lang.function.Condition<PbSymbol> packageOrMessageWithExtension =
-      (element) ->
-          isPackageElement(element)
-              || (isMessageElement(element) && messageHasExtension((PbMessageType) element));
+    private static final Predicate<PbSymbol> packageOrType =
+        (element) -> isPackageElement(element) || isTypeElement(element);
 
-  private static final consulo.util.lang.function.Condition<PbSymbol> packageOrType =
-      (element) -> isPackageElement(element) || isTypeElement(element);
+    private static final Predicate<PbSymbol> symbolOwner = PbSymbolOwner.class::isInstance;
 
-  private static final Condition<PbSymbol> symbolOwner = PbSymbolOwner.class::isInstance;
+    private static final Predicate<PbSymbol> unsuggestableFilter = PbPsiUtil::isGeneratedMapEntry;
 
-  private static final Condition<PbSymbol> unsuggestableFilter = PbPsiUtil::isGeneratedMapEntry;
-
-  private static boolean messageHasExtension(PbMessageType message) {
-    return message
-        .getStatements()
-        .stream()
-        .anyMatch(
-            statement ->
-                PbPsiUtil.isExtendElement(statement)
-                    || (statement instanceof PbMessageType
-                        && messageHasExtension((PbMessageType) statement)));
-  }
-
-  /** Matches any PbSymbol. */
-  @NotNull
-  public static Condition<PbSymbol> anySymbol() {
-    return anySymbol;
-  }
-
-  /** Matches any PbPackageName or PbMessageType. */
-  @NotNull
-  public static consulo.util.lang.function.Condition<PbSymbol> packageOrMessage() {
-    return packageOrMessage;
-  }
-
-  /** Matches any PbPackageName or a PbMessageType the contains an extension. */
-  @NotNull
-  public static Condition<PbSymbol> packageOrMessageWithExtension() {
-    return packageOrMessageWithExtension;
-  }
-
-  /** Matches any PbPackageName or PbNamedTypeElement. */
-  @NotNull
-  public static Condition<PbSymbol> packageOrType() {
-    return packageOrType;
-  }
-
-  /** Matches any PbSymbolOwner. */
-  @NotNull
-  public static consulo.util.lang.function.Condition<PbSymbol> symbolOwner() {
-    return symbolOwner;
-  }
-
-  /** Matches fields that extend the given type. */
-  @NotNull
-  public static consulo.util.lang.function.Condition<PbSymbol> extendedFromType(PbNamedTypeElement typeElement) {
-    return (element) ->
-        element instanceof PbField && PbPsiUtil.fieldIsExtension((PbField) element, typeElement);
-  }
-
-  /** Matches fields of the given type, or fields that extend it. */
-  @NotNull
-  public static Condition<PbSymbol> extendedFromTypeOrMember(PbNamedTypeElement typeElement) {
-    return (element) ->
-        element instanceof PbField
-            && PbPsiUtil.fieldIsExtensionOrMember((PbField) element, typeElement);
-  }
-
-  /** Returns the base filter with additional filtering of unsuggestable items. */
-  @Nullable
-  public static consulo.util.lang.function.Condition<PbSymbol> withUnsuggestableFilter(@Nullable consulo.util.lang.function.Condition<PbSymbol> base) {
-    if (base == null) {
-      return null;
+    private static boolean messageHasExtension(PbMessageType message) {
+        return message
+            .getStatements()
+            .stream()
+            .anyMatch(
+                statement -> PbPsiUtil.isExtendElement(statement)
+                    || (statement instanceof PbMessageType messageType && messageHasExtension(messageType))
+            );
     }
-    return Conditions.and(base, Conditions.not(unsuggestableFilter()));
-  }
 
-  /** Returns a predicate that matches elements that should NOT be suggested. */
-  private static Condition<PbSymbol> unsuggestableFilter() {
-    return unsuggestableFilter;
-  }
+    /**
+     * Matches any PbSymbol.
+     */
+    @NotNull
+    public static Predicate<PbSymbol> anySymbol() {
+        return anySymbol;
+    }
 
-  private ResolveFilters() {}
+    /**
+     * Matches any PbPackageName or PbMessageType.
+     */
+    @NotNull
+    public static Predicate<PbSymbol> packageOrMessage() {
+        return packageOrMessage;
+    }
+
+    /**
+     * Matches any PbPackageName or a PbMessageType that contains an extension.
+     */
+    @NotNull
+    public static Predicate<PbSymbol> packageOrMessageWithExtension() {
+        return packageOrMessageWithExtension;
+    }
+
+    /**
+     * Matches any PbPackageName or PbNamedTypeElement.
+     */
+    @NotNull
+    public static Predicate<PbSymbol> packageOrType() {
+        return packageOrType;
+    }
+
+    /**
+     * Matches any PbSymbolOwner.
+     */
+    @NotNull
+    public static Predicate<PbSymbol> symbolOwner() {
+        return symbolOwner;
+    }
+
+    /**
+     * Matches fields that extend the given type.
+     */
+    @NotNull
+    public static Predicate<PbSymbol> extendedFromType(PbNamedTypeElement typeElement) {
+        return (element) -> element instanceof PbField field && PbPsiUtil.fieldIsExtension(field, typeElement);
+    }
+
+    /**
+     * Matches fields of the given type, or fields that extend it.
+     */
+    @NotNull
+    public static Predicate<PbSymbol> extendedFromTypeOrMember(PbNamedTypeElement typeElement) {
+        return element -> element instanceof PbField field && PbPsiUtil.fieldIsExtensionOrMember(field, typeElement);
+    }
+
+    /**
+     * Returns the base filter with additional filtering of unsuggestable items.
+     */
+    @Nullable
+    public static Predicate<PbSymbol> withUnsuggestableFilter(@Nullable Predicate<PbSymbol> base) {
+        if (base == null) {
+            return null;
+        }
+        return base.and(unsuggestableFilter().negate());
+    }
+
+    /**
+     * Returns a predicate that matches elements that should NOT be suggested.
+     */
+    private static Predicate<PbSymbol> unsuggestableFilter() {
+        return unsuggestableFilter;
+    }
+
+    private ResolveFilters() {
+    }
 }

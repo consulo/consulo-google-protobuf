@@ -15,7 +15,6 @@
  */
 package com.intellij.protobuf.ide.settings;
 
-import com.intellij.protobuf.ide.PbIdeBundle;
 import consulo.annotation.component.ExtensionImpl;
 import consulo.configurable.Configurable;
 import consulo.configurable.IdeaConfigurableBase;
