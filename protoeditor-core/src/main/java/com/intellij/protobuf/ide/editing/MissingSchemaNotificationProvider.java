@@ -36,7 +36,6 @@ import jakarta.annotation.Nonnull;
 import jakarta.inject.Inject;
 import org.jetbrains.annotations.Nullable;
 
-import javax.swing.event.HyperlinkListener;
 import java.util.Collection;
 import java.util.function.Supplier;
 

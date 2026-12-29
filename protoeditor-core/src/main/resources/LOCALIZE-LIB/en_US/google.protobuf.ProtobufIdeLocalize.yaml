@@ -118,6 +118,8 @@ settings.language.autoconfig:
     text: Configure automatically
 settings.language.descriptor.path:
     text: Descriptor Path
+settings.language.descriptor.path.not.found:
+    text: Descriptor file is not found in the import paths
 settings.language.import.paths:
     text: Import Paths
 settings.project.display:

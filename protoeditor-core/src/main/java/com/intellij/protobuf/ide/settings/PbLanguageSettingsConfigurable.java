@@ -17,46 +17,72 @@ package com.intellij.protobuf.ide.settings;
 
 import consulo.annotation.component.ExtensionImpl;
 import consulo.configurable.Configurable;
-import consulo.configurable.IdeaConfigurableBase;
 import consulo.configurable.ProjectConfigurable;
+import consulo.configurable.SimpleConfigurable;
 import consulo.configurable.StandardConfigurableIds;
+import consulo.disposer.Disposable;
+import consulo.localize.LocalizeValue;
 import consulo.project.Project;
+import consulo.ui.annotation.RequiredUIAccess;
 import google.protobuf.localize.ProtobufIdeLocalize;
-import jakarta.annotation.Nullable;
 import jakarta.inject.Inject;
-import org.jetbrains.annotations.NotNull;
+import jakarta.inject.Provider;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A {@link Configurable} that provides a protobuf language settings panel.
  */
 @ExtensionImpl
-public class PbLanguageSettingsConfigurable
-  extends IdeaConfigurableBase<PbLanguageSettingsForm, PbProjectSettings> implements ProjectConfigurable {
+public class PbLanguageSettingsConfigurable extends SimpleConfigurable<PbLanguageSettingsForm>
+    implements ProjectConfigurable, Configurable.NoScroll {
 
-  public static final String ID = "proto";
+    public static final String ID = "proto";
 
-  private final Project project;
+    private final Project myProject;
+    private final Provider<PbProjectSettings> mySettings;
 
-  @Inject
-  public PbLanguageSettingsConfigurable(Project project) {
-    super(ID, ProtobufIdeLocalize.settingsProjectDisplay(), null);
-    this.project = project;
-  }
+    @Inject
+    public PbLanguageSettingsConfigurable(Project project, Provider<PbProjectSettings> settings) {
+        myProject = project;
+        mySettings = settings;
+    }
 
-  @Nullable
-  @Override
-  public String getParentId() {
-    return StandardConfigurableIds.EDITOR_GROUP;
-  }
+    @Override
+    public String getId() {
+        return ID;
+    }
 
-  @NotNull
-  @Override
-  protected PbProjectSettings getSettings() {
-    return PbProjectSettings.getInstance(project);
-  }
+    @Override
+    public @Nullable String getParentId() {
+        return StandardConfigurableIds.EDITOR_GROUP;
+    }
 
-  @Override
-  protected PbLanguageSettingsForm createUi() {
-    return new PbLanguageSettingsForm(project);
-  }
+    @Override
+    public LocalizeValue getDisplayName() {
+        return ProtobufIdeLocalize.settingsProjectDisplay();
+    }
+
+    @Override
+    @RequiredUIAccess
+    protected PbLanguageSettingsForm createPanel(Disposable uiDisposable) {
+        return new PbLanguageSettingsForm(myProject, mySettings.get());
+    }
+
+    @Override
+    @RequiredUIAccess
+    protected boolean isModified(PbLanguageSettingsForm form) {
+        return form.isModified();
+    }
+
+    @Override
+    @RequiredUIAccess
+    protected void apply(PbLanguageSettingsForm form) {
+        form.apply();
+    }
+
+    @Override
+    @RequiredUIAccess
+    protected void reset(PbLanguageSettingsForm form) {
+        form.reset();
+    }
 }

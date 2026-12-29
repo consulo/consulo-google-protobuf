@@ -15,423 +15,357 @@
  */
 package com.intellij.protobuf.ide.settings;
 
-import com.intellij.protobuf.ide.PbIdeBundle;
 import com.intellij.protobuf.ide.settings.PbProjectSettings.ImportPathEntry;
-import com.intellij.protobuf.lang.resolve.FileResolveProvider;
-import consulo.application.AllIcons.General;
-import consulo.configurable.IdeaConfigurableUi;
-import consulo.disposer.Disposable;
 import consulo.fileChooser.FileChooserDescriptor;
 import consulo.fileChooser.FileChooserFactory;
+import consulo.localize.LocalizeValue;
 import consulo.platform.base.icon.PlatformIconGroup;
 import consulo.project.Project;
-import consulo.ui.ex.JBColor;
-import consulo.ui.ex.awt.*;
-import consulo.ui.ex.awt.event.DocumentAdapter;
-import consulo.ui.ex.awt.table.IconTableCellRenderer;
-import consulo.ui.ex.awt.table.ListTableModel;
-import consulo.ui.ex.awt.table.TableView;
-import consulo.ui.image.Image;
-import consulo.util.collection.ContainerUtil;
+import consulo.ui.CheckBox;
+import consulo.ui.Component;
+import consulo.ui.Label;
+import consulo.ui.Table;
+import consulo.ui.TableItemEditor;
+import consulo.ui.TextAttribute;
+import consulo.ui.TextBox;
+import consulo.ui.TextBoxWithHistory;
+import consulo.ui.ValueComponent;
+import consulo.ui.annotation.RequiredUIAccess;
+import consulo.ui.ex.action.AnActionEvent;
+import consulo.ui.ex.toolbar.AddAction;
+import consulo.ui.ex.toolbar.EditAction;
+import consulo.ui.ex.toolbar.ToolbarDecoratorBuilderFactory;
+import consulo.ui.layout.DockLayout;
+import consulo.ui.layout.LabeledLayout;
+import consulo.ui.layout.LabeledLayoutStyle;
+import consulo.ui.layout.VerticalLayout;
+import consulo.ui.model.FlatDataModel;
+import consulo.ui.model.MutableFlatDataModel;
+import consulo.ui.style.ComponentColors;
+import consulo.ui.util.LabeledBuilder;
+import consulo.util.io.NioFiles;
 import consulo.util.lang.StringUtil;
+import consulo.virtualFileSystem.StandardFileSystems;
 import consulo.virtualFileSystem.VirtualFile;
 import consulo.virtualFileSystem.VirtualFileManager;
-import consulo.util.io.NioFiles;
-import consulo.virtualFileSystem.StandardFileSystems;
 import consulo.virtualFileSystem.util.VirtualFileUtil;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
+import google.protobuf.localize.ProtobufIdeLocalize;
+import org.jspecify.annotations.Nullable;
 
-import javax.swing.*;
-import javax.swing.event.DocumentEvent;
-import javax.swing.table.TableCellEditor;
-import javax.swing.table.TableCellRenderer;
-import java.awt.*;
-import java.awt.event.ActionListener;
-import java.awt.event.MouseEvent;
-import java.util.ArrayList;
-import java.util.EventObject;
-import java.util.List;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 /**
  * The protobuf language settings panel.
  */
-public class PbLanguageSettingsForm implements IdeaConfigurableUi<PbProjectSettings> {
-  // TODO(volkman): Add a help topic or something describing the various settings, and how path
-  // order matters.
+class PbLanguageSettingsForm implements Supplier<Component> {
+    // TODO(volkman): Add a help topic or something describing the various settings, and how path
+    // order matters.
 
-  private static final Pattern LEADING_TRAILING_SLASHES = Pattern.compile("(^/+)|(/+$)");
+    private static final Pattern LEADING_TRAILING_SLASHES = Pattern.compile("(^/+)|(/+$)");
 
-  private final Project project;
-  private PbProjectSettings originalSettings;
-  private JPanel panel;
-  private ListTableModel<ImportPath> importPathModel;
-  private ComboBox<String> descriptorPathField;
-  private JCheckBox autoConfigCheckbox;
+    private static final int LOCATION_COLUMN_WIDTH = 400;
 
-  // A list of components that are enabled/disabled based on the auto config check box.
-  private final List<JComponent> manualConfigComponents = new ArrayList<>();
+    /**
+     * A row of the table. Equal entries are different rows.
+     */
+    private static class ImportPath {
+        private String myLocation = "";
+        private String myPresentableLocation = "";
+        private boolean myValid;
+        private String myPrefix;
 
-  PbLanguageSettingsForm(Project project) {
-    this.project = project;
-    initComponent();
-  }
-
-  @Override
-  public void reset(@NotNull PbProjectSettings settings) {
-    originalSettings = settings;
-    loadSettings(settings);
-  }
-
-  @Override
-  public boolean isModified(@NotNull PbProjectSettings settings) {
-    return !(getImportPathEntries().equals(settings.getImportPathEntries())
-      && getDescriptorPath().equals(settings.getDescriptorPath())
-      && isAutoConfigEnabled() == settings.isAutoConfigEnabled());
-  }
-
-  @Override
-  public void apply(@NotNull PbProjectSettings settings) {
-    applyNoNotify(settings);
-    PbProjectSettings.notifyUpdated(project);
-  }
-
-  @NotNull
-  @Override
-  public JComponent getComponent(Disposable disposable) {
-    return panel;
-  }
-
-  private void loadSettings(@NotNull PbProjectSettings settings) {
-    autoConfigCheckbox.setSelected(settings.isAutoConfigEnabled());
-    descriptorPathField.setSelectedItem(settings.getDescriptorPath());
-    importPathModel.setItems(new ArrayList<>());
-    importPathModel.addRows(ContainerUtil.map(settings.getImportPathEntries(), ImportPath::new));
-  }
-
-  private void applyNoNotify(@NotNull PbProjectSettings settings) {
-    settings.setAutoConfigEnabled(isAutoConfigEnabled());
-    settings.setDescriptorPath(getDescriptorPath());
-    settings.setImportPathEntries(getImportPathEntries());
-  }
-
-  private void initComponent() {
-    JPanel pathsPanel = buildImportPathsPanel();
-    manualConfigComponents.add(pathsPanel);
-    JPanel descriptorPanel = buildDescriptorPathPanel();
-    manualConfigComponents.add(descriptorPanel);
-    JPanel manualConfigurationPanel = new BorderLayoutPanel();
-    manualConfigurationPanel.add(pathsPanel, BorderLayout.CENTER);
-    manualConfigurationPanel.add(descriptorPanel, BorderLayout.SOUTH);
-    autoConfigCheckbox = new JBCheckBox(PbIdeBundle.message("settings.language.autoconfig"));
-    panel = new BorderLayoutPanel();
-    panel.add(autoConfigCheckbox, BorderLayout.NORTH);
-    panel.add(manualConfigurationPanel, BorderLayout.CENTER);
-
-    // Component enable/disable happens in an ItemListener so that setSelected() as well as clicking
-    // toggles the state.
-    autoConfigCheckbox.addItemListener(
-      event -> {
-        boolean autoConfig = ((JCheckBox)event.getSource()).isSelected();
-        manualConfigComponents.forEach(component -> component.setEnabled(!autoConfig));
-      });
-    // Re-configuration happens in an ActionListener which is not triggered by setSelected(). This
-    // prevents the recursive sequence:
-    //   loadSettings() -> setSelected(true) -> applyAutomaticConfiguration() -> loadSettings() ...
-    autoConfigCheckbox.addActionListener(
-      event -> {
-        boolean autoConfig = ((JCheckBox)event.getSource()).isSelected();
-        if (autoConfig) {
-          applyAutomaticConfiguration();
+        private ImportPath(String location, String prefix) {
+            setLocation(location);
+            myPrefix = prefix;
         }
-      });
-  }
 
-  private JPanel buildDescriptorPathPanel() {
-    List<String> descriptorOptions =
-      new ArrayList<>(
-        ProjectSettingsConfiguratorManager.getInstance(project).getDescriptorPathSuggestions());
-    descriptorPathField = new ComboBox<>(new CollectionComboBoxModel<>(descriptorOptions));
-    descriptorPathField.setEditable(true);
-    JTextField editorComponent = (JTextField)descriptorPathField.getEditor().getEditorComponent();
-    editorComponent
-      .getDocument()
-      .addDocumentListener(
-        new DocumentAdapter() {
-          @Override
-          protected void textChanged(@NotNull DocumentEvent e) {
-            updateDescriptorPathColor();
-          }
+        private void setLocation(String location) {
+            VirtualFile file = VirtualFileManager.getInstance().findFileByUrl(location);
+            myLocation = location;
+            myPresentableLocation = file != null ? file.getPresentableUrl() : location;
+            myValid = file != null && file.isDirectory();
+        }
+
+        private ImportPathEntry toEntry() {
+            return new ImportPathEntry(myLocation, myPrefix);
+        }
+    }
+
+    private final Project myProject;
+    private final PbProjectSettings mySettings;
+
+    private final CheckBox myAutoConfigBox;
+    private final MutableFlatDataModel<ImportPath> myImportPaths = FlatDataModel.of(List.of());
+    private final Table<ImportPath> myImportPathTable;
+    private final TextBoxWithHistory myDescriptorPathBox;
+    private final Label myDescriptorProblemLabel;
+    private final Component myLayout;
+
+    @RequiredUIAccess
+    PbLanguageSettingsForm(Project project, PbProjectSettings settings) {
+        myProject = project;
+        mySettings = settings;
+
+        myAutoConfigBox = CheckBox.create(ProtobufIdeLocalize.settingsLanguageAutoconfig());
+        myImportPathTable = Table.create(myImportPaths);
+        myDescriptorPathBox = TextBoxWithHistory.create();
+        myDescriptorProblemLabel = Label.create(ProtobufIdeLocalize.settingsLanguageDescriptorPathNotFound());
+
+        // loadSettings() sets the value without an event, so it does not start the automatic configuration again
+        myAutoConfigBox.addValueListener(event -> {
+            if (isAutoConfigEnabled()) {
+                applyAutomaticConfiguration();
+            }
+            else {
+                updateEnabled();
+                rebuildImportPathRows();
+            }
         });
-    importPathModel.addTableModelListener(event -> updateDescriptorPathColor());
-    return LabeledComponent.create(
-      descriptorPathField,
-      PbIdeBundle.message("settings.language.descriptor.path"));
-  }
 
-  private JPanel buildImportPathsPanel() {
-    JPanel panel = new BorderLayoutPanel();
-    UIUtil.addBorder(
-      panel,
-      IdeBorderFactory.createTitledBorder(
-        PbIdeBundle.message("settings.language.import.paths"), false));
-
-    importPathModel = new ListTableModel<>(
-      new LocationColumn(PbIdeBundle.message("location")),
-      new PrefixColumn(PbIdeBundle.message("prefix"))
-    );
-    TableView<ImportPath> importPathTable = new TableView<>(importPathModel);
-    importPathTable.setStriped(true);
-    manualConfigComponents.add(importPathTable);
-
-    // Without giving the rows some more room, the LocalPathCellEditor component is really squished.
-    importPathTable.setMinRowHeight(25);
-
-    ToolbarDecorator decorator = ToolbarDecorator.createDecorator(importPathTable, null);
-    decorator.setAddAction(
-      (button) -> {
-        FileChooserFactory.getInstance()
-          .newBuilder(getFileChooserDescriptor(null))
-          .project(project)
-          .showSingleAsVirtualFile()
-          .whenComplete((selectedFile, error) -> {
-            if (selectedFile != null) {
-              importPathModel.addRow(new ImportPath(selectedFile.getUrl()));
-            }
-          });
-      });
-    decorator.setEditAction(
-      (button) ->
-        importPathTable.editCellAt(
-          importPathTable.getSelectedRow(), importPathTable.getSelectedColumn()));
-
-    panel.add(decorator.createPanel(), BorderLayout.CENTER);
-    return panel;
-  }
-
-  private List<ImportPathEntry> getImportPathEntries() {
-    return importPathModel
-      .getItems()
-      .stream()
-      .map(ImportPath::toEntry)
-      .collect(Collectors.toList());
-  }
-
-  private String getDescriptorPath() {
-    return (String)descriptorPathField.getEditor().getItem();
-  }
-
-  private boolean isAutoConfigEnabled() {
-    return autoConfigCheckbox.isSelected();
-  }
-
-  private boolean isDescriptorPathValid() {
-    PbProjectSettings tempSettings = new PbProjectSettings();
-    applyNoNotify(tempSettings);
-    FileResolveProvider provider = new SettingsFileResolveProvider(tempSettings);
-    return provider.getDescriptorFile(project) != null;
-  }
-
-  private void updateDescriptorPathColor() {
-    if (isDescriptorPathValid()) {
-      descriptorPathField
-        .getEditor()
-        .getEditorComponent()
-        .setForeground(UIUtil.getTextFieldForeground());
-    }
-    else {
-      descriptorPathField.getEditor().getEditorComponent().setForeground(JBColor.RED);
-    }
-  }
-
-  private void applyAutomaticConfiguration() {
-    PbProjectSettings currentSettings = originalSettings.copy();
-    applyNoNotify(currentSettings);
-    PbProjectSettings newSettings =
-      ProjectSettingsConfiguratorManager.getInstance(project).configure(currentSettings.copy());
-    loadSettings(newSettings != null ? newSettings : currentSettings);
-  }
-
-  /**
-   * Return a descriptor that can select folders and jar file contents.
-   */
-  private static FileChooserDescriptor getFileChooserDescriptor(String title) {
-    FileChooserDescriptor descriptor =
-      new FileChooserDescriptor(
-        false, // chooseFiles
-        true, // chooseFolders
-        false, // chooseJars
-        false, // chooseJarsAsFiles
-        true, // chooseJarContents
-        false) // chooseMultiple
-               .withShowFileSystemRoots(true)
-               .withShowHiddenFiles(true);
-    if (title != null) {
-      descriptor.setTitle(title);
-    }
-    return descriptor;
-  }
-
-  private class LocationColumn extends ColumnInfo<ImportPath, String> {
-
-    LocationColumn(String name) {
-      super(name);
-    }
-
-    @Nullable
-    @Override
-    public String valueOf(ImportPath o) {
-      return o.location;
+        myLayout = DockLayout.create()
+            .top(myAutoConfigBox)
+            .center(LabeledLayout.create(
+                ProtobufIdeLocalize.settingsLanguageImportPaths(),
+                createImportPathsPanel(),
+                LabeledLayoutStyle.NO_INDENT
+            ))
+            .bottom(createDescriptorPathPanel());
     }
 
     @Override
-    public void setValue(ImportPath o, String value) {
-      o.location = value;
+    public Component get() {
+        return myLayout;
     }
 
-    @Override
-    public boolean isCellEditable(final ImportPath path) {
-      return true;
+    @RequiredUIAccess
+    void reset() {
+        loadSettings(mySettings);
     }
 
-    @Override
-    public TableCellRenderer getRenderer(final ImportPath path) {
-      return new IconTableCellRenderer<String>() {
-        @Nullable
-        @Override
-        protected Image getIcon(@NotNull String value, JTable table, int row) {
-          VirtualFile file = VirtualFileManager.getInstance().findFileByUrl(value);
-          if (file != null && file.isDirectory()) {
-            return PlatformIconGroup.nodesFolder();
-          }
-          return General.Error;
+    @RequiredUIAccess
+    boolean isModified() {
+        return !(getImportPathEntries().equals(mySettings.getImportPathEntries())
+            && getDescriptorPath().equals(mySettings.getDescriptorPath())
+            && isAutoConfigEnabled() == mySettings.isAutoConfigEnabled());
+    }
+
+    @RequiredUIAccess
+    void apply() {
+        myImportPathTable.stopEditing();
+        applyNoNotify(mySettings);
+        PbProjectSettings.notifyUpdated(myProject);
+    }
+
+    @RequiredUIAccess
+    private void loadSettings(PbProjectSettings settings) {
+        myAutoConfigBox.setValue(settings.isAutoConfigEnabled(), false);
+        myDescriptorPathBox.setValue(settings.getDescriptorPath(), false);
+
+        List<ImportPath> paths = new ArrayList<>();
+        for (ImportPathEntry entry : settings.getImportPathEntries()) {
+            paths.add(new ImportPath(entry.getLocation(), entry.getPrefix()));
         }
+        myImportPaths.replaceAll(paths);
 
-        @Override
-        protected void setValue(Object value) {
-          String url = (String)value;
-          VirtualFile file = VirtualFileManager.getInstance().findFileByUrl(url);
-          if (file == null || !file.isDirectory()) {
-            setForeground(JBColor.RED);
-          }
-          setText(file != null ? file.getPresentableUrl() : url);
-        }
-      };
+        updateEnabled();
+        updateDescriptorProblem();
     }
 
-    @Override
-    public TableCellEditor getEditor(final ImportPath path) {
-      return new LocationCellEditor(project);
-    }
-  }
-
-  private static class PrefixColumn extends ColumnInfo<ImportPath, String> {
-    PrefixColumn(String name) {
-      super(name);
+    private void applyNoNotify(PbProjectSettings settings) {
+        settings.setAutoConfigEnabled(isAutoConfigEnabled());
+        settings.setDescriptorPath(getDescriptorPath());
+        settings.setImportPathEntries(getImportPathEntries());
     }
 
-    @Nullable
-    @Override
-    public String valueOf(ImportPath o) {
-      return o.prefix;
+    @RequiredUIAccess
+    private Component createDescriptorPathPanel() {
+        myDescriptorPathBox.setHistory(
+            List.copyOf(ProjectSettingsConfiguratorManager.getInstance(myProject).getDescriptorPathSuggestions())
+        );
+        myDescriptorPathBox.addValueListener(event -> updateDescriptorProblem());
+
+        myDescriptorProblemLabel.setForegroundColor(ComponentColors.ERROR_FOREGROUND);
+        myDescriptorProblemLabel.setVisible(false);
+
+        return VerticalLayout.create()
+            .add(LabeledBuilder.filled(ProtobufIdeLocalize.settingsLanguageDescriptorPath(), myDescriptorPathBox))
+            .add(myDescriptorProblemLabel);
     }
 
-    @Override
-    public void setValue(ImportPath o, String value) {
-      // Remove leading and trailing slashes, duplicate slashes, and leading and trailing spaces.
-      o.prefix = LEADING_TRAILING_SLASHES.matcher(value.trim()).replaceAll("");
+    @RequiredUIAccess
+    private Component createImportPathsPanel() {
+        myImportPaths.addListener(event -> updateDescriptorProblem());
+
+        myImportPathTable.setAllowMultipleSelect(true);
+        myImportPathTable.addColumn(ProtobufIdeLocalize.location(), (ImportPath path) -> path.myLocation)
+            .setWidth(LOCATION_COLUMN_WIDTH)
+            .setRenderer((presentation, value, path) -> {
+                presentation.withIcon(path.myValid ? PlatformIconGroup.nodesFolder() : PlatformIconGroup.generalError());
+                presentation.append(path.myPresentableLocation, path.myValid ? TextAttribute.REGULAR : TextAttribute.ERROR);
+            })
+            .setEditor(new LocationEditor());
+        myImportPathTable.addColumn(ProtobufIdeLocalize.prefix(), (ImportPath path) -> path.myPrefix)
+            .setEditor(new PrefixEditor());
+
+        return ToolbarDecoratorBuilderFactory.getInstance()
+            .create(myImportPathTable)
+            .addOrReplaceAction(new AddAction<ImportPath>() {
+                @Override
+                @RequiredUIAccess
+                protected void doAdd(AnActionEvent e) {
+                    chooseLocation("", location -> addImportPath(new ImportPath(location, "")));
+                }
+            })
+            .addOrReplaceAction(new EditAction<ImportPath>() {
+                @Override
+                @RequiredUIAccess
+                protected void doEdit(ImportPath path, AnActionEvent e) {
+                    myImportPathTable.stopEditing();
+                    chooseLocation(path.myLocation, location -> {
+                        path.setLocation(location);
+                        myImportPaths.update(path);
+                    });
+                }
+            })
+            .build();
     }
 
-    @Override
-    public boolean isCellEditable(ImportPath item) {
-      return true;
+    @RequiredUIAccess
+    private void addImportPath(ImportPath path) {
+        myImportPaths.add(path);
+        myImportPathTable.deselectAll();
+        myImportPathTable.select(path);
+        myImportPathTable.scrollTo(path);
     }
 
-    @Override
-    public TableCellEditor getEditor(final ImportPath path) {
-      DefaultCellEditor editor = new DefaultCellEditor(new JBTextField(path.prefix));
-      editor.setClickCountToStart(2);
-      return editor;
-    }
-  }
+    /**
+     * Asks for a folder, or for a folder of an archive.
+     */
+    @RequiredUIAccess
+    private void chooseLocation(String location, @RequiredUIAccess Consumer<String> consumer) {
+        FileChooserDescriptor descriptor = new FileChooserDescriptor(
+            false, // chooseFiles
+            true, // chooseFolders
+            false, // chooseJars
+            false, // chooseJarsAsFiles
+            true, // chooseJarContents
+            false // chooseMultiple
+        ).withShowFileSystemRoots(true).withShowHiddenFiles(true);
 
-  private static class ImportPath {
-    String location;
-    String prefix;
-
-    ImportPath(ImportPathEntry entry) {
-      this.location = entry.getLocation();
-      this.prefix = entry.getPrefix();
-    }
-
-    ImportPath(String location) {
-      this.location = location;
-      this.prefix = null;
-    }
-
-    ImportPathEntry toEntry() {
-      return new ImportPathEntry(location, prefix);
-    }
-  }
-
-  private static class LocationCellEditor extends AbstractTableCellEditor {
-    private final String title;
-    private final Project project;
-    private CellEditorComponentWithBrowseButton<JTextField> component = null;
-
-    LocationCellEditor(@Nullable String title, @Nullable Project project) {
-      this.title = title;
-      this.project = project;
-    }
-
-    LocationCellEditor(@Nullable Project project) {
-      this(null, project);
-    }
-
-    @Override
-    public Object getCellEditorValue() {
-      return component != null ? component.getChildComponent().getText() : "";
-    }
-
-    @Override
-    public Component getTableCellEditorComponent(
-      final JTable table, Object value, boolean isSelected, final int row, int column) {
-      component =
-        new CellEditorComponentWithBrowseButton<>(
-          new TextFieldWithBrowseButton(createActionListener(table)), this);
-      component.getChildComponent().setText((String)value);
-      component.setFocusable(false);
-      return component;
-    }
-
-    @Override
-    public boolean isCellEditable(EventObject e) {
-      return !(e instanceof MouseEvent) || ((MouseEvent)e).getClickCount() >= 2;
-    }
-
-    private ActionListener createActionListener(final JTable table) {
-      return e -> {
-        String initialValue = (String)getCellEditorValue();
         // a local url is preselected without the virtual file system
-        Path initialPath =
-          !StringUtil.isEmpty(initialValue) && initialValue.startsWith(StandardFileSystems.FILE_PROTOCOL_PREFIX)
-            ? NioFiles.toPath(VirtualFileUtil.urlToPath(initialValue))
+        Path initialPath = location.startsWith(StandardFileSystems.FILE_PROTOCOL_PREFIX)
+            ? NioFiles.toPath(VirtualFileUtil.urlToPath(location))
             : null;
+
         FileChooserFactory.getInstance()
-          .newBuilder(getFileChooserDescriptor(title))
-          .project(project)
-          .parent(table)
-          .toSelect(initialPath)
-          .showSingleAsVirtualFile()
-          .whenComplete((file, error) -> {
-            if (file != null) {
-              component.getChildComponent().setText(file.getUrl());
-            }
-          });
-      };
+            .newBuilder(descriptor)
+            .project(myProject)
+            .toSelect(initialPath)
+            .showSingleAsVirtualFile()
+            .whenComplete((file, error) -> {
+                if (error == null && file != null) {
+                    consumer.accept(file.getUrl());
+                }
+            });
     }
-  }
+
+    private List<ImportPathEntry> getImportPathEntries() {
+        List<ImportPathEntry> entries = new ArrayList<>();
+        for (ImportPath path : myImportPaths) {
+            entries.add(path.toEntry());
+        }
+        return entries;
+    }
+
+    private String getDescriptorPath() {
+        return StringUtil.notNullize(myDescriptorPathBox.getValue());
+    }
+
+    private boolean isAutoConfigEnabled() {
+        return Boolean.TRUE.equals(myAutoConfigBox.getValue());
+    }
+
+    @RequiredUIAccess
+    private void updateEnabled() {
+        boolean manual = !isAutoConfigEnabled();
+        myImportPathTable.setEnabled(manual);
+        myDescriptorPathBox.setEnabled(manual);
+    }
+
+    /**
+     * Whether a cell can be edited is asked when its row is built, so the rows are built again after it was changed.
+     */
+    @RequiredUIAccess
+    private void rebuildImportPathRows() {
+        List<ImportPath> paths = new ArrayList<>();
+        for (ImportPath path : myImportPaths) {
+            paths.add(path);
+        }
+        myImportPaths.replaceAll(paths);
+    }
+
+    private boolean isDescriptorPathValid() {
+        PbProjectSettings tempSettings = new PbProjectSettings();
+        applyNoNotify(tempSettings);
+        return new SettingsFileResolveProvider(tempSettings).getDescriptorFile(myProject) != null;
+    }
+
+    @RequiredUIAccess
+    private void updateDescriptorProblem() {
+        myDescriptorProblemLabel.setVisible(!getDescriptorPath().isEmpty() && !isDescriptorPathValid());
+    }
+
+    @RequiredUIAccess
+    private void applyAutomaticConfiguration() {
+        myImportPathTable.stopEditing();
+
+        PbProjectSettings currentSettings = mySettings.copy();
+        applyNoNotify(currentSettings);
+        PbProjectSettings newSettings =
+            ProjectSettingsConfiguratorManager.getInstance(myProject).configure(currentSettings.copy());
+        loadSettings(newSettings != null ? newSettings : currentSettings);
+    }
+
+    private abstract class PathEditor implements TableItemEditor<ImportPath, String> {
+        @Override
+        public boolean isEditable(ImportPath path) {
+            return !isAutoConfigEnabled();
+        }
+    }
+
+    private class LocationEditor extends PathEditor {
+        @Override
+        @RequiredUIAccess
+        public ValueComponent<String> createComponent(ImportPath path) {
+            return TextBox.create(path.myLocation);
+        }
+
+        @Override
+        @RequiredUIAccess
+        public void commit(ImportPath path, @Nullable String value) {
+            path.setLocation(StringUtil.notNullize(value).trim());
+            updateDescriptorProblem();
+        }
+    }
+
+    private class PrefixEditor extends PathEditor {
+        @Override
+        @RequiredUIAccess
+        public ValueComponent<String> createComponent(ImportPath path) {
+            return TextBox.create(path.myPrefix);
+        }
+
+        @Override
+        @RequiredUIAccess
+        public void commit(ImportPath path, @Nullable String value) {
+            // Remove leading and trailing slashes, duplicate slashes, and leading and trailing spaces.
+            path.myPrefix = LEADING_TRAILING_SLASHES.matcher(StringUtil.notNullize(value).trim()).replaceAll("");
+            updateDescriptorProblem();
+        }
+    }
 }

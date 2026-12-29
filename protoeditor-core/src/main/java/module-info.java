@@ -18,10 +18,6 @@ open module consulo.google.protobuf.api {
 
   requires transitive com.google.common;
 
-  // TODO remove in future
-  requires forms.rt;
-  requires java.desktop;
-
   exports com.intellij.protobuf.ide;
   exports com.intellij.protobuf.ide.actions;
   exports com.intellij.protobuf.ide.documentation;

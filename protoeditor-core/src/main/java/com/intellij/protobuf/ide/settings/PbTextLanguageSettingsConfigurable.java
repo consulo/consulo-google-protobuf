@@ -17,45 +17,60 @@ package com.intellij.protobuf.ide.settings;
 
 import consulo.annotation.component.ExtensionImpl;
 import consulo.configurable.Configurable;
-import consulo.configurable.IdeaConfigurableBase;
 import consulo.configurable.ProjectConfigurable;
-import consulo.project.Project;
+import consulo.configurable.SimpleConfigurableByProperties;
+import consulo.disposer.Disposable;
+import consulo.localize.LocalizeValue;
+import consulo.ui.CheckBox;
+import consulo.ui.Component;
+import consulo.ui.annotation.RequiredUIAccess;
+import consulo.ui.layout.VerticalLayout;
 import google.protobuf.localize.ProtobufIdeLocalize;
-import jakarta.annotation.Nullable;
 import jakarta.inject.Inject;
-import org.jetbrains.annotations.NotNull;
+import jakarta.inject.Provider;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A {@link Configurable} that provides a protobuf text format language settings panel.
  */
 @ExtensionImpl
-public class PbTextLanguageSettingsConfigurable
-  extends IdeaConfigurableBase<PbTextLanguageSettingsForm, PbTextLanguageSettings> implements ProjectConfigurable {
+public class PbTextLanguageSettingsConfigurable extends SimpleConfigurableByProperties implements ProjectConfigurable {
+    private static final String ID = "google.prototext.language";
 
-  private static final String ID = "google.prototext.language";
+    private final Provider<PbTextLanguageSettings> mySettings;
 
-  private final Project project;
+    @Inject
+    public PbTextLanguageSettingsConfigurable(Provider<PbTextLanguageSettings> settings) {
+        mySettings = settings;
+    }
 
-  @Inject
-  public PbTextLanguageSettingsConfigurable(Project project) {
-    super(ID, ProtobufIdeLocalize.prototextSettingsProjectDisplay(), /* helpTopic= */ null);
-    this.project = project;
-  }
+    @Override
+    public String getId() {
+        return ID;
+    }
 
-  @Nullable
-  @Override
-  public String getParentId() {
-    return PbLanguageSettingsConfigurable.ID;
-  }
+    @Override
+    public @Nullable String getParentId() {
+        return PbLanguageSettingsConfigurable.ID;
+    }
 
-  @NotNull
-  @Override
-  protected PbTextLanguageSettings getSettings() {
-    return PbTextLanguageSettings.getInstance(project);
-  }
+    @Override
+    public LocalizeValue getDisplayName() {
+        return ProtobufIdeLocalize.prototextSettingsProjectDisplay();
+    }
 
-  @Override
-  protected PbTextLanguageSettingsForm createUi() {
-    return new PbTextLanguageSettingsForm(project);
-  }
+    @Override
+    @RequiredUIAccess
+    protected Component createLayout(PropertyBuilder propertyBuilder, Disposable uiDisposable) {
+        PbTextLanguageSettings settings = mySettings.get();
+
+        CheckBox missingSchemaWarningBox = CheckBox.create(ProtobufIdeLocalize.prototextSettingsMissingSchema());
+        propertyBuilder.add(
+            missingSchemaWarningBox,
+            settings::isMissingSchemaWarningEnabled,
+            settings::setMissingSchemaWarningEnabled
+        );
+
+        return VerticalLayout.create().add(missingSchemaWarningBox);
+    }
 }
